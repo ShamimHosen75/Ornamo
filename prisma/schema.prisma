@@ -1,0 +1,387 @@
+// Ornamo — multi-tenant jewellery shop management.
+// Every business row carries shopId; all queries are scoped by the session's shop.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  MANAGER
+  CASHIER
+}
+
+enum Karat {
+  K24
+  K22
+  K21
+  K18
+  TRADITIONAL
+  SILVER
+}
+
+enum StockLocation {
+  VAULT
+  SHOWCASE
+  REPAIR
+  PERSONAL
+  SOLD
+}
+
+enum MakingType {
+  PER_GRAM
+  FLAT
+  PERCENT
+}
+
+enum PaymentKind {
+  CASH
+  CARD
+  MOBILE
+  BANK
+}
+
+enum PartyType {
+  CUSTOMER
+  SUPPLIER
+}
+
+enum LedgerType {
+  DEBIT // party owes the shop more (sale on due, advance refunded)
+  CREDIT // party paid / shop owes the party
+}
+
+enum RepairStatus {
+  RECEIVED
+  IN_PROGRESS
+  READY
+  DELIVERED
+  CANCELLED
+}
+
+enum OrderKind {
+  REPAIR
+  CUSTOM
+}
+
+enum Plan {
+  STARTER
+  BUSINESS
+  ENTERPRISE
+}
+
+model Shop {
+  id            String   @id @default(cuid())
+  name          String
+  slug          String   @unique
+  phone         String?
+  address       String?
+  tradeLicense  String?
+  binNumber     String?
+  vatPercent    Float    @default(5)
+  invoicePrefix String   @default("INV")
+  invoiceSeq    Int      @default(1000)
+  repairSeq     Int      @default(100)
+  purchaseSeq   Int      @default(100)
+  openingCash   Float    @default(0)
+  plan          Plan     @default(STARTER)
+  trialEndsAt   DateTime?
+  createdAt     DateTime @default(now())
+
+  users          User[]
+  rates          GoldRate[]
+  categories     Category[]
+  items          Item[]
+  movements      StockMovement[]
+  parties        Party[]
+  ledger         LedgerEntry[]
+  invoices       Invoice[]
+  payments       Payment[]
+  paymentMethods PaymentMethod[]
+  repairs        RepairOrder[]
+  purchases      Purchase[]
+  expenses       Expense[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  shopId       String
+  shop         Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(CASHIER)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  invoices Invoice[]
+}
+
+/// Price per gram for each karat. The newest row per karat is the live rate.
+model GoldRate {
+  id        String   @id @default(cuid())
+  shopId    String
+  shop      Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  karat     Karat
+  sellRate  Float // BDT per gram when selling
+  buyRate   Float // BDT per gram when taking old gold
+  createdAt DateTime @default(now())
+
+  @@index([shopId, karat, createdAt])
+}
+
+model Category {
+  id     String @id @default(cuid())
+  shopId String
+  shop   Shop   @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name   String
+  code   String
+  items  Item[]
+
+  @@unique([shopId, code])
+}
+
+model Item {
+  id           String        @id @default(cuid())
+  shopId       String
+  shop         Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  barcode      String
+  name         String
+  categoryId   String?
+  category     Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  karat        Karat
+  grossWeight  Float // grams, including stones
+  stoneWeight  Float         @default(0)
+  netWeight    Float // grams of metal billed
+  makingType   MakingType    @default(PER_GRAM)
+  makingCharge Float         @default(0)
+  stoneValue   Float         @default(0)
+  costPrice    Float         @default(0)
+  location     StockLocation @default(SHOWCASE)
+  note         String?
+  supplierId   String?
+  supplier     Party?        @relation("SuppliedItems", fields: [supplierId], references: [id], onDelete: SetNull)
+  purchaseId   String?
+  purchase     Purchase?     @relation(fields: [purchaseId], references: [id], onDelete: SetNull)
+  createdAt    DateTime      @default(now())
+  soldAt       DateTime?
+
+  movements    StockMovement[]
+  invoiceLines InvoiceLine[]
+
+  @@unique([shopId, barcode])
+  @@index([shopId, location])
+}
+
+model StockMovement {
+  id        String         @id @default(cuid())
+  shopId    String
+  shop      Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  itemId    String
+  item      Item           @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  from      StockLocation?
+  to        StockLocation
+  note      String?
+  byName    String?
+  createdAt DateTime       @default(now())
+
+  @@index([shopId, createdAt])
+}
+
+/// Customers and suppliers share one ledger model.
+model Party {
+  id        String    @id @default(cuid())
+  shopId    String
+  shop      Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  type      PartyType @default(CUSTOMER)
+  name      String
+  phone     String?
+  address   String?
+  note      String?
+  createdAt DateTime  @default(now())
+
+  ledger        LedgerEntry[]
+  invoices      Invoice[]
+  repairs       RepairOrder[]
+  purchases     Purchase[]
+  suppliedItems Item[]        @relation("SuppliedItems")
+  payments      Payment[]
+
+  @@index([shopId, type])
+}
+
+/// Running balance = sum(DEBIT) - sum(CREDIT). Positive means the party owes the shop.
+model LedgerEntry {
+  id          String     @id @default(cuid())
+  shopId      String
+  shop        Shop       @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  partyId     String
+  party       Party      @relation(fields: [partyId], references: [id], onDelete: Cascade)
+  type        LedgerType
+  amount      Float
+  description String
+  invoiceId   String?
+  purchaseId  String?
+  createdAt   DateTime   @default(now())
+
+  @@index([shopId, partyId, createdAt])
+}
+
+model PaymentMethod {
+  id       String      @id @default(cuid())
+  shopId   String
+  shop     Shop        @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name     String
+  kind     PaymentKind
+  active   Boolean     @default(true)
+  payments Payment[]
+
+  @@unique([shopId, name])
+}
+
+model Invoice {
+  id             String   @id @default(cuid())
+  shopId         String
+  shop           Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  number         String
+  partyId        String?
+  party          Party?   @relation(fields: [partyId], references: [id], onDelete: SetNull)
+  customerName   String?
+  customerPhone  String?
+  goldValue      Float
+  makingTotal    Float
+  stoneTotal     Float    @default(0)
+  discount       Float    @default(0)
+  vatPercent     Float
+  vatAmount      Float
+  oldGoldValue   Float    @default(0)
+  total          Float // payable after old gold
+  paid           Float
+  due            Float
+  note           String?
+  createdById    String?
+  createdBy      User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime @default(now())
+
+  lines    InvoiceLine[]
+  exchange OldGoldLine[]
+  payments Payment[]
+
+  @@unique([shopId, number])
+  @@index([shopId, createdAt])
+}
+
+model InvoiceLine {
+  id           String     @id @default(cuid())
+  invoiceId    String
+  invoice      Invoice    @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  itemId       String?
+  item         Item?      @relation(fields: [itemId], references: [id], onDelete: SetNull)
+  description  String
+  barcode      String?
+  karat        Karat
+  weight       Float
+  rate         Float
+  goldValue    Float
+  makingType   MakingType
+  makingCharge Float
+  makingValue  Float
+  stoneValue   Float      @default(0)
+  amount       Float
+}
+
+model OldGoldLine {
+  id           String  @id @default(cuid())
+  invoiceId    String
+  invoice      Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  description  String
+  karat        Karat
+  weight       Float
+  deductionPct Float   @default(0)
+  rate         Float
+  value        Float
+  isScrap      Boolean @default(false)
+}
+
+model Payment {
+  id          String         @id @default(cuid())
+  shopId      String
+  shop        Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  methodId    String?
+  method      PaymentMethod? @relation(fields: [methodId], references: [id], onDelete: SetNull)
+  kind        PaymentKind
+  amount      Float
+  reference   String?
+  invoiceId   String?
+  invoice     Invoice?       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  partyId     String?
+  party       Party?         @relation(fields: [partyId], references: [id], onDelete: SetNull)
+  repairId    String?
+  repair      RepairOrder?   @relation(fields: [repairId], references: [id], onDelete: SetNull)
+  /// true when this collects an older due rather than paying a new invoice
+  isDueCollection Boolean    @default(false)
+  createdAt   DateTime       @default(now())
+
+  @@index([shopId, createdAt])
+}
+
+model RepairOrder {
+  id           String       @id @default(cuid())
+  shopId       String
+  shop         Shop         @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  number       String
+  kind         OrderKind    @default(REPAIR)
+  partyId      String?
+  party        Party?       @relation(fields: [partyId], references: [id], onDelete: SetNull)
+  customerName String
+  customerPhone String?
+  itemDescription String
+  karat        Karat?
+  weightIn     Float        @default(0)
+  weightOut    Float?
+  work         String
+  estimate     Float        @default(0)
+  advance      Float        @default(0)
+  finalCharge  Float?
+  status       RepairStatus @default(RECEIVED)
+  dueDate      DateTime?
+  deliveredAt  DateTime?
+  createdAt    DateTime     @default(now())
+  payments     Payment[]
+
+  @@unique([shopId, number])
+}
+
+model Purchase {
+  id         String   @id @default(cuid())
+  shopId     String
+  shop       Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  number     String
+  supplierId String?
+  supplier   Party?   @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  total      Float
+  paid       Float
+  note       String?
+  createdAt  DateTime @default(now())
+  items      Item[]
+
+  @@unique([shopId, number])
+}
+
+model Expense {
+  id        String      @id @default(cuid())
+  shopId    String
+  shop      Shop        @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  category  String
+  note      String?
+  amount    Float
+  kind      PaymentKind @default(CASH)
+  createdAt DateTime    @default(now())
+
+  @@index([shopId, createdAt])
+}
