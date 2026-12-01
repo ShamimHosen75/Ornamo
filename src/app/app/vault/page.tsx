@@ -8,7 +8,7 @@ import { Card, Empty, PageHeader, Stat } from "@/components/ui";
 import { BulkMoveForm } from "@/components/MoveForm";
 
 export default async function VaultPage() {
-  const { shopId } = await requireUser();
+  const { shopId } = await requireUser("stock.view");
   const today = dhakaToday();
   const [items, todayMoves, showcase] = await Promise.all([
     db.item.findMany({ where: { shopId, location: "VAULT" }, include: { category: true }, orderBy: [{ karat: "asc" }, { name: "asc" }] }),

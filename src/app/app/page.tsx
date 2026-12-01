@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowRight, Plus, ScanBarcode, Wrench } from "lucide-react";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
+import { can } from "@/lib/permissions";
 import { addDays, dayEnd, dayStart, dhakaToday, ymdOf } from "@/lib/dates";
 import { dateTime, grams, karatLabel, KARATS, locationLabel, taka, voriLabel } from "@/lib/format";
 import { partyBalances } from "@/lib/ledger";
@@ -10,8 +11,10 @@ import { BarChart, Donut, Meter } from "@/components/charts";
 
 const LOC_COLORS = { VAULT: "#1a162f", SHOWCASE: "#e6a531", REPAIR: "#e0654f", PERSONAL: "#7f72ae" } as const;
 
-export default async function Dashboard() {
+export default async function Dashboard({ searchParams }: { searchParams: Promise<{ denied?: string }> }) {
+  const { denied } = await searchParams;
   const { user, shopId } = await requireUser();
+  if (!can(user, "dashboard.view")) return <NoDashboard name={user.name} denied={!!denied} />;
   const today = dhakaToday();
   const start14 = dayStart(addDays(today, -13));
   const todayRange = { gte: dayStart(today), lt: dayEnd(today) };
@@ -145,3 +148,13 @@ export default async function Dashboard() {
     </div>
   );
 }
+
+const NoDashboard = ({ name, denied }: { name: string; denied: boolean }) => (
+  <div className="card mx-auto mt-10 max-w-lg p-8 text-center">
+    <h1 className="page-title">Hello, {name.split(" ")[0]}</h1>
+    <p className="mt-2 text-sm text-ink-500">
+      {denied ? "Your role doesn't include that page. Ask the shop owner if you need it." : "Your role starts at the counter."}
+    </p>
+    <Link href="/app/pos" className="btn-primary mt-6">Open new sale</Link>
+  </div>
+);

@@ -2,13 +2,14 @@ import Link from "next/link";
 import { Banknote, Coins } from "lucide-react";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
+import { CashbookTabs } from "./CashbookTabs";
 import { rangeFromParams } from "@/lib/dates";
 import { dateTime, grams, taka } from "@/lib/format";
-import { Card, DateRange, Empty, PageHeader, Stat, Tabs } from "@/components/ui";
+import { Card, DateRange, Empty, PageHeader, Stat } from "@/components/ui";
 
 export default async function CashBookPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
   const sp = await searchParams;
-  const { shop, shopId } = await requireUser();
+  const { shop, shopId } = await requireUser("cashbook.view");
   const r = rangeFromParams(sp, 0);
   const inRange = { gte: r.gte, lt: r.lt };
   const qs = `?from=${r.from}&to=${r.to}`;
@@ -28,8 +29,9 @@ export default async function CashBookPage({ searchParams }: { searchParams: Pro
   const cashSales = sum(cash.filter((p) => p.invoiceId), (p) => p.amount);
   const cashDue = sum(cash.filter((p) => p.isDueCollection), (p) => p.amount);
   const cashRepair = sum(cash.filter((p) => p.repairId), (p) => p.amount);
+  const cashAdvance = sum(cash.filter((p) => p.draftId && !p.invoiceId), (p) => p.amount);
   const cashExp = sum(expenses.filter((e) => e.kind === "CASH"), (e) => e.amount);
-  const inHand = opening + cashSales + cashDue + cashRepair - cashExp;
+  const inHand = opening + cashSales + cashDue + cashRepair + cashAdvance - cashExp;
 
   const nonCash = (k: string) => sum(payments.filter((p) => p.kind === k), (p) => p.amount);
   const ownGold = oldGold.filter((g) => !g.isScrap);
@@ -38,11 +40,7 @@ export default async function CashBookPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <PageHeader title="Cash book" subtitle={r.from === r.to ? `Day book for ${r.from}` : `${r.from} to ${r.to}`} actions={<DateRange from={r.from} to={r.to} />} />
-      <Tabs active={`/app/cashbook${qs}`} items={[
-        { href: `/app/cashbook${qs}`, label: "Day book" },
-        { href: `/app/cashbook/expenses${qs}`, label: "Expenses" },
-        { href: `/app/cashbook/payments${qs}`, label: "Payments by method" },
-      ]} />
+      <CashbookTabs active="/app/cashbook" qs={qs} />
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Stat label="Sales" value={taka(sum(invoices, (i) => i.total))} hint={`${invoices.length} invoices`} />
         <Stat label="Received" value={taka(sum(payments, (p) => p.amount))} hint="Cash, card, mobile, bank" />
@@ -58,6 +56,7 @@ export default async function CashBookPage({ searchParams }: { searchParams: Pro
             <Row k="+ Cash from sales" v={taka(cashSales)} />
             <Row k="+ Dues collected in cash" v={taka(cashDue)} />
             <Row k="+ Repair & order cash" v={taka(cashRepair)} />
+            <Row k="+ Booking advances in cash" v={taka(cashAdvance)} />
             <Row k="− Cash paid out (expenses, deposits)" v={taka(cashExp)} tone="coral" />
             <div className="flex justify-between border-t border-ink-900 pt-2 font-display text-lg font-semibold"><dt>= Cash in hand</dt><dd className="tabular-nums">{taka(inHand)}</dd></div>
           </dl>

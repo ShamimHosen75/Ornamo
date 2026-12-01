@@ -4,14 +4,15 @@ import { currentRates } from "@/lib/rates";
 import { dayStart, dhakaToday } from "@/lib/dates";
 import { grams, KARATS, karatLabel, taka, voriLabel } from "@/lib/format";
 import { Card, PageHeader, Stat } from "@/components/ui";
+import { StockTabs } from "../StockTabs";
 
-const LOCS = ["SHOWCASE", "VAULT", "REPAIR", "PERSONAL"] as const;
+const LOCS = ["SHOWCASE", "VAULT", "REPAIR", "PERSONAL", "BOOKED"] as const;
 
 export default async function KaratStockPage() {
-  const { shopId } = await requireUser();
+  const { shopId } = await requireUser("stock.view");
   const monthStart = dayStart(dhakaToday().slice(0, 8) + "01");
   const [stock, sold, oldGold, rates] = await Promise.all([
-    db.item.groupBy({ by: ["karat", "location"], where: { shopId, location: { not: "SOLD" } }, _sum: { netWeight: true, costPrice: true }, _count: true }),
+    db.item.groupBy({ by: ["karat", "location"], where: { shopId, location: { notIn: ["SOLD", "MERGED"] } }, _sum: { netWeight: true, costPrice: true }, _count: true }),
     db.invoiceLine.groupBy({ by: ["karat"], where: { invoice: { shopId, createdAt: { gte: monthStart } } }, _sum: { weight: true } }),
     db.oldGoldLine.groupBy({ by: ["karat", "isScrap"], where: { invoice: { shopId } }, _sum: { weight: true, value: true } }),
     currentRates(shopId),
@@ -39,6 +40,7 @@ export default async function KaratStockPage() {
 
   return (
     <>
+      <StockTabs active="/app/stock/karat" />
       <PageHeader title="Karat-wise stock" subtitle="Net metal weight on hand, split by purity and where it's kept." />
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat tone="ink" label="Gold on hand" value={grams(totalGold)} hint={voriLabel(totalGold)} />
@@ -51,7 +53,7 @@ export default async function KaratStockPage() {
           <thead>
             <tr>
               <th>Karat</th><th className="num">Pieces</th>
-              <th className="num">Showcase</th><th className="num">Vault</th><th className="num">Repair</th><th className="num">Personal</th>
+              <th className="num">Showcase</th><th className="num">Vault</th><th className="num">Repair</th><th className="num">Personal</th><th className="num">Booked</th>
               <th className="num">Total (g)</th><th className="num">Vori</th><th className="num">Rate/g</th><th className="num">Value</th><th className="num">Sold this month</th><th className="num">Own / scrap gold in</th>
             </tr>
           </thead>

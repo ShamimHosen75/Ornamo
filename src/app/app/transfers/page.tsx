@@ -9,7 +9,7 @@ import { BulkMoveForm } from "@/components/MoveForm";
 
 export default async function TransfersPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; loc?: string }> }) {
   const sp = await searchParams;
-  const { shopId } = await requireUser();
+  const { shopId } = await requireUser("stock.view");
   const range = rangeFromParams(sp, 6);
   const loc = LOCATIONS.includes(sp.loc as StockLocation) ? (sp.loc as StockLocation) : undefined;
   const moves = await db.stockMovement.findMany({

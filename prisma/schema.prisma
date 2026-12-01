@@ -30,7 +30,31 @@ enum StockLocation {
   SHOWCASE
   REPAIR
   PERSONAL
+  BOOKED // reserved for a customer's booking
   SOLD
+  MERGED // weight moved into another piece
+}
+
+enum DraftKind {
+  DRAFT
+  BOOKING
+}
+
+enum DraftStatus {
+  OPEN
+  CONVERTED
+  CANCELLED
+}
+
+enum PurchaseSource {
+  SUPPLIER
+  OWN_GOLD // shop's own old/scrap gold remade into new pieces
+  CUSTOMER // bought outright from a customer
+}
+
+enum Language {
+  EN
+  BN
 }
 
 enum MakingType {
@@ -89,6 +113,12 @@ model Shop {
   repairSeq     Int      @default(100)
   purchaseSeq   Int      @default(100)
   openingCash   Float    @default(0)
+  itemSerialSeq Int      @default(0)
+  bookingSeq    Int      @default(100)
+  cardChargePct Float    @default(0) // surcharge on card payments, %
+  roundTotals   Boolean  @default(true) // round payable to the nearest taka
+  defaultMaking Float    @default(600)
+  receiptNote   String?
   plan          Plan     @default(STARTER)
   trialEndsAt   DateTime?
   createdAt     DateTime @default(now())
@@ -106,6 +136,9 @@ model Shop {
   repairs        RepairOrder[]
   purchases      Purchase[]
   expenses       Expense[]
+  drafts         SaleDraft[]
+  roles          CustomRole[]
+  weightMoves    WeightTransfer[]
 }
 
 model User {
@@ -116,6 +149,11 @@ model User {
   email        String   @unique
   passwordHash String
   role         Role     @default(CASHIER)
+  customRoleId String?
+  customRole   CustomRole? @relation(fields: [customRoleId], references: [id], onDelete: SetNull)
+  phone        String?
+  language     Language @default(EN)
+  lastLoginAt  DateTime?
   active       Boolean  @default(true)
   createdAt    DateTime @default(now())
 
@@ -136,12 +174,16 @@ model GoldRate {
 }
 
 model Category {
-  id     String @id @default(cuid())
-  shopId String
-  shop   Shop   @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  name   String
-  code   String
-  items  Item[]
+  id       String     @id @default(cuid())
+  shopId   String
+  shop     Shop       @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name     String
+  code     String
+  parentId String?
+  parent   Category?  @relation("SubCategories", fields: [parentId], references: [id], onDelete: Cascade)
+  children Category[] @relation("SubCategories")
+  items    Item[]     @relation("ItemCategory")
+  subItems Item[]     @relation("ItemSubCategory")
 
   @@unique([shopId, code])
 }
@@ -151,9 +193,20 @@ model Item {
   shopId       String
   shop         Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
   barcode      String
+  serial       Int           @default(0)
   name         String
   categoryId   String?
-  category     Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  category     Category?     @relation("ItemCategory", fields: [categoryId], references: [id], onDelete: SetNull)
+  subCategoryId String?
+  subCategory  Category?     @relation("ItemSubCategory", fields: [subCategoryId], references: [id], onDelete: SetNull)
+  athaWeight   Float         @default(0) // lac / filling
+  athaValue    Float         @default(0)
+  minaWeight   Float         @default(0) // enamel
+  minaValue    Float         @default(0)
+  approved     Boolean       @default(true)
+  approvedAt   DateTime?
+  isOpening    Boolean       @default(false)
+  bookingId    String?
   karat        Karat
   grossWeight  Float // grams, including stones
   stoneWeight  Float         @default(0)
@@ -176,6 +229,7 @@ model Item {
 
   @@unique([shopId, barcode])
   @@index([shopId, location])
+  @@index([shopId, serial])
 }
 
 model StockMovement {
@@ -211,6 +265,7 @@ model Party {
   purchases     Purchase[]
   suppliedItems Item[]        @relation("SuppliedItems")
   payments      Payment[]
+  drafts        SaleDraft[]
 
   @@index([shopId, type])
 }
@@ -260,6 +315,10 @@ model Invoice {
   vatPercent     Float
   vatAmount      Float
   oldGoldValue   Float    @default(0)
+  paymentCharge  Float    @default(0)
+  roundOff       Float    @default(0)
+  advanceApplied Float    @default(0)
+  bookingId      String?
   total          Float // payable after old gold
   paid           Float
   due            Float
@@ -292,6 +351,13 @@ model InvoiceLine {
   makingCharge Float
   makingValue  Float
   stoneValue   Float      @default(0)
+  stoneWeight  Float      @default(0)
+  athaWeight   Float      @default(0)
+  athaValue    Float      @default(0)
+  minaWeight   Float      @default(0)
+  minaValue    Float      @default(0)
+  discount     Float      @default(0)
+  vatApplies   Boolean    @default(true)
   amount       Float
 }
 
@@ -323,6 +389,9 @@ model Payment {
   party       Party?         @relation(fields: [partyId], references: [id], onDelete: SetNull)
   repairId    String?
   repair      RepairOrder?   @relation(fields: [repairId], references: [id], onDelete: SetNull)
+  draftId     String?
+  draft       SaleDraft?     @relation(fields: [draftId], references: [id], onDelete: SetNull)
+  charge      Float          @default(0) // card surcharge included in amount
   /// true when this collects an older due rather than paying a new invoice
   isDueCollection Boolean    @default(false)
   createdAt   DateTime       @default(now())
@@ -364,6 +433,7 @@ model Purchase {
   number     String
   supplierId String?
   supplier   Party?   @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  source     PurchaseSource @default(SUPPLIER)
   total      Float
   paid       Float
   note       String?
@@ -382,6 +452,61 @@ model Expense {
   amount    Float
   kind      PaymentKind @default(CASH)
   createdAt DateTime    @default(now())
+
+  @@index([shopId, createdAt])
+}
+
+/// A cart saved for later (DRAFT) or held for a customer with an advance (BOOKING).
+model SaleDraft {
+  id           String      @id @default(cuid())
+  shopId       String
+  shop         Shop        @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  number       String
+  kind         DraftKind
+  status       DraftStatus @default(OPEN)
+  partyId      String?
+  party        Party?      @relation(fields: [partyId], references: [id], onDelete: SetNull)
+  customerName String?
+  customerPhone String?
+  payload      Json // the POS cart: lines, old gold, discount, note
+  estimate     Float       @default(0)
+  advance      Float       @default(0)
+  deliveryDate DateTime?
+  note         String?
+  invoiceId    String?
+  createdByName String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  payments     Payment[]
+
+  @@unique([shopId, number])
+  @@index([shopId, kind, status])
+}
+
+/// Staff role with a custom permission list. OWNER always has every permission.
+model CustomRole {
+  id          String   @id @default(cuid())
+  shopId      String
+  shop        Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name        String
+  permissions String[]
+  users       User[]
+  createdAt   DateTime @default(now())
+
+  @@unique([shopId, name])
+}
+
+/// Grams moved from one piece into another when an old piece is remade.
+model WeightTransfer {
+  id         String   @id @default(cuid())
+  shopId     String
+  shop       Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  fromItemId String
+  toItemId   String
+  weight     Float
+  note       String?
+  byName     String?
+  createdAt  DateTime @default(now())
 
   @@index([shopId, createdAt])
 }

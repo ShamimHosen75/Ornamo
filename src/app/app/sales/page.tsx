@@ -6,10 +6,11 @@ import { requireUser } from "@/lib/auth";
 import { rangeFromParams } from "@/lib/dates";
 import { dateTime, grams, taka } from "@/lib/format";
 import { Badge, DateRange, Empty, PageHeader, Stat } from "@/components/ui";
+import { SalesTabs } from "./SalesTabs";
 
 export default async function SalesPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; q?: string; due?: string }> }) {
   const sp = await searchParams;
-  const { shopId } = await requireUser();
+  const { shopId } = await requireUser("sales.view");
   const range = rangeFromParams(sp, 29);
   const q = sp.q?.trim();
   const where: Prisma.InvoiceWhereInput = {
@@ -30,6 +31,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
 
   return (
     <>
+      <SalesTabs active="/app/sales" />
       <PageHeader
         title="Sales & invoices"
         subtitle={`${range.from} to ${range.to}`}

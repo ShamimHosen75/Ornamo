@@ -2,8 +2,9 @@
 import { PrismaClient, type Karat, type MakingType, type StockLocation } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { bootstrapShop } from "../src/lib/bootstrap";
-import { collectDue, createSale } from "../src/lib/sales";
-import { computeSale } from "../src/lib/pricing";
+import { collectDue, createSale, saveDraft } from "../src/lib/sales";
+import { computeSale, grossForCard } from "../src/lib/pricing";
+import { permissionsFor } from "../src/lib/permissions";
 
 const db = new PrismaClient();
 
@@ -66,6 +67,9 @@ const makeShop = async (name: string, slug: string, email: string, withHistory: 
       invoicePrefix: withHistory ? "NJ" : "RO",
       openingCash: 35000,
       plan: withHistory ? "BUSINESS" : "STARTER",
+      // History is seeded with plain totals; the shop's real setup is switched on afterwards.
+      roundTotals: false,
+      cardChargePct: 0,
       trialEndsAt: withHistory ? null : new Date(Date.now() + 9 * DAY),
     },
   });
@@ -73,9 +77,15 @@ const makeShop = async (name: string, slug: string, email: string, withHistory: 
   const passwordHash = await bcrypt.hash("demo1234", 10);
   const owner = await db.user.create({ data: { shopId: shop.id, name: withHistory ? "Imran Hossain" : "Rupa Rani", email, passwordHash, role: "OWNER" } });
   if (withHistory) {
-    const cashier = await db.user.create({ data: { shopId: shop.id, name: "Sumon Mia", email: "cashier@ornamo.demo", passwordHash, role: "CASHIER" } });
+    const cashier = await db.user.create({ data: { shopId: shop.id, name: "Sumon Mia", email: "cashier@ornamo.demo", phone: "01711-300200", passwordHash, role: "CASHIER", language: "BN" } });
+    await db.user.create({ data: { shopId: shop.id, name: "Nasima Khatun", email: "manager@ornamo.demo", phone: "01819-552010", passwordHash, role: "MANAGER" } });
+    const senior = await db.customRole.create({
+      data: { shopId: shop.id, name: "Senior salesman", permissions: [...permissionsFor({ role: "CASHIER" }), "sales.backdate", "stock.transfer", "reports.view"] },
+    });
+    await db.customRole.create({ data: { shopId: shop.id, name: "Stock keeper", permissions: ["stock.view", "stock.edit", "stock.transfer", "procurement.manage"] } });
+    await db.user.create({ data: { shopId: shop.id, name: "Rakib Hasan", email: "salesman@ornamo.demo", passwordHash, role: "CASHIER", customRoleId: senior.id } });
+    await db.user.create({ data: { shopId: shop.id, name: "Old Staff", email: "former@ornamo.demo", passwordHash, role: "CASHIER", active: false } });
     return { shop, owner, cashier };
-    await db.user.create({ data: { shopId: shop.id, name: "Nasima Khatun", email: "manager@ornamo.demo", passwordHash, role: "MANAGER" } });
   }
   return { shop, owner, cashier: owner };
 };
@@ -119,12 +129,14 @@ async function main() {
   // Procurement batches create the stock.
   console.log("Stocking inventory…");
   let barcode = 100200;
+  let serial = 0;
   const allItems = [];
+  const SUB_BY_WORD: [string, string][] = [["churi", "BNG-CH"], ["Kangan", "BNG-KN"], ["Mina bangle", "BNG-MN"], ["Choker", "NCK-CK"], ["Rani haar", "NCK-RH"], ["Jhumka", "EAR-JH"], ["Stud", "EAR-ST"], ["band", "RNG-BD"], ["Rope", "CHN-RP"], ["Box", "CHN-BX"]];
   for (let b = 0; b < 4; b++) {
     const supplier = suppliers[b % suppliers.length];
     const at = new Date(Date.now() - (40 - b * 3) * DAY);
     const purchase = await db.purchase.create({
-      data: { shopId, number: `PO-${101 + b}`, supplierId: supplier.id, total: 0, paid: 0, createdAt: at, note: "Opening stock batch" },
+      data: { shopId, number: `PO-${101 + b}`, supplierId: supplier.id, total: 0, paid: 0, createdAt: at, note: b === 0 ? "Eid collection" : "Regular batch" },
     });
     let total = 0;
     for (let i = 0; i < 40; i++) {
@@ -132,7 +144,11 @@ async function main() {
       const k = pick(p.karats);
       const gross = p.cat === "BAR" ? pick([5.832, 11.664]) : r3(between(p.w[0], p.w[1]));
       const stone = p.cat === "BAR" || rand() > 0.25 ? 0 : r3(between(0.1, 0.8));
-      const net = r3(gross - stone);
+      const productName = pick(p.names);
+      const atha = ["NCK", "TKL"].includes(p.cat) && rand() > 0.5 ? r3(between(0.4, 1.6)) : 0;
+      const mina = productName.includes("Mina") || (p.cat === "EAR" && rand() > 0.7) ? r3(between(0.2, 0.9)) : 0;
+      const net = r3(gross - stone - atha - mina);
+      const sub = SUB_BY_WORD.find(([w]) => productName.includes(w))?.[1];
       const makingType: MakingType = p.cat === "BAR" ? "FLAT" : rand() > 0.8 ? "PERCENT" : "PER_GRAM";
       const makingCharge = makingType === "FLAT" ? 1500 : makingType === "PERCENT" ? pick([8, 10, 12]) : pick([450, 550, 650, 800]);
       const cost = Math.round(net * BASE_RATES[k][1] * 1.02);
@@ -142,8 +158,15 @@ async function main() {
         data: {
           shopId,
           barcode: `ORN${barcode++}`,
-          name: `${k === "K24" ? "" : karatLabelShort(k) + " "}${pick(p.names)}`.trim(),
+          serial: ++serial,
+          approvedAt: at,
+          name: `${k === "K24" ? "" : karatLabelShort(k) + " "}${productName}`.trim(),
           categoryId: cats.find((c) => c.code === p.cat)!.id,
+          subCategoryId: sub ? cats.find((c) => c.code === sub)?.id : null,
+          athaWeight: atha,
+          athaValue: atha ? Math.round(atha * 350) : 0,
+          minaWeight: mina,
+          minaValue: mina ? Math.round(mina * 900) : 0,
           karat: k,
           grossWeight: gross,
           stoneWeight: stone,
@@ -192,7 +215,14 @@ async function main() {
         rate: rateOn(it.karat, d),
         makingType: it.makingType,
         makingCharge: it.makingCharge,
+        stoneWeight: it.stoneWeight,
         stoneValue: it.stoneValue,
+        athaWeight: it.athaWeight,
+        athaValue: it.athaValue,
+        minaWeight: it.minaWeight,
+        minaValue: it.minaValue,
+        discount: 0,
+        vatApplies: true,
       }));
       let oldGold =
         rand() > 0.7
@@ -228,6 +258,7 @@ async function main() {
             discount,
             payments,
             note: null,
+            draftId: null,
           },
         }),
       );
@@ -287,7 +318,116 @@ async function main() {
       },
     });
   }
-  await db.shop.update({ where: { id: shopId }, data: { repairSeq: 112, purchaseSeq: 103 } });
+  await db.shop.update({ where: { id: shopId }, data: { repairSeq: 112, purchaseSeq: 104 } });
+
+  console.log("Round two: setup, approvals, bookings, transfers…");
+  await db.shop.update({
+    where: { id: shopId },
+    data: { cardChargePct: 1.5, roundTotals: true, defaultMaking: 650, receiptNote: "Exchange within 7 days with this invoice. Gold weighed in front of you; 22K buy-back at the day's rate." },
+  });
+  const cat = (code: string) => cats.find((c) => c.code === code)!.id;
+
+  // Opening balance pieces from before the shop moved to Ornamo.
+  for (const [name, code, k, g] of [["22K Grandmother's bala", "BNG", "K22", 21.4], ["21K Rope chain", "CHN", "K21", 9.85], ["22K Tikli set", "TKL", "K22", 7.2]] as const) {
+    const it = await db.item.create({
+      data: { shopId, barcode: `ORN${barcode++}`, serial: ++serial, name, categoryId: cat(code), karat: k, grossWeight: g, netWeight: g, makingCharge: 600, costPrice: Math.round(g * BASE_RATES[k][1]), location: "VAULT", isOpening: true, approvedAt: new Date(Date.now() - 45 * DAY), createdAt: new Date(Date.now() - 45 * DAY) },
+    });
+    await db.stockMovement.create({ data: { shopId, itemId: it.id, to: "VAULT", note: "Opening balance", byName: owner.name, createdAt: it.createdAt } });
+  }
+
+  // A fresh batch waiting for approval, and one remade from the shop's own scrap gold.
+  for (const [num, source, sup, count, approved] of [["PO-105", "SUPPLIER", suppliers[2], 6, false], ["PO-106", "OWN_GOLD", suppliers[0], 3, true]] as const) {
+    const at = new Date(Date.now() - (approved ? 4 : 1) * DAY);
+    const purchase = await db.purchase.create({ data: { shopId, number: num, supplierId: sup.id, source, total: 0, paid: 0, createdAt: at, note: source === "OWN_GOLD" ? "Scrap from exchanges remade" : "Challan 7781" } });
+    let total = 0;
+    for (let i = 0; i < count; i++) {
+      const p = PRODUCTS[(i + (approved ? 2 : 0)) % 6];
+      const k = p.karats[0];
+      const g = r3(between(p.w[0], p.w[1]));
+      const cost = Math.round(g * (source === "OWN_GOLD" ? 900 : BASE_RATES[k][1] * 1.02));
+      total += cost;
+      const it = await db.item.create({
+        data: {
+          shopId, barcode: `ORN${barcode++}`, serial: ++serial, name: `${karatLabelShort(k)} ${p.names[i % p.names.length]}`, categoryId: cat(p.cat), karat: k,
+          grossWeight: g, netWeight: g, makingCharge: 650, costPrice: cost, location: "VAULT", supplierId: sup.id, purchaseId: purchase.id,
+          approved, approvedAt: approved ? at : null, createdAt: at,
+        },
+      });
+      await db.stockMovement.create({ data: { shopId, itemId: it.id, to: "VAULT", note: `Received on ${num}`, byName: "Nasima Khatun", createdAt: at } });
+    }
+    const paid = source === "OWN_GOLD" ? total : 0;
+    await db.purchase.update({ where: { id: purchase.id }, data: { total, paid } });
+    if (source === "SUPPLIER") await db.ledgerEntry.create({ data: { shopId, partyId: sup.id, type: "CREDIT", amount: total, description: `Purchase ${num}`, purchaseId: purchase.id, createdAt: at } });
+    else await db.expense.create({ data: { shopId, category: "Remaking charge", note: `${sup.name} · ${num}`, amount: paid, kind: "CASH", createdAt: at } });
+  }
+  await db.shop.update({ where: { id: shopId }, data: { purchaseSeq: 106, itemSerialSeq: serial } });
+
+  // Weight transfer: a broken chain's gold moved into a heavier one.
+  const chains = await db.item.findMany({ where: { shopId, categoryId: cat("CHN"), karat: "K22", location: "SHOWCASE" }, take: 2 });
+  if (chains.length === 2) {
+    const w = r3(Math.min(1.25, chains[0].netWeight - 0.5));
+    await db.item.update({ where: { id: chains[0].id }, data: { netWeight: { decrement: w }, grossWeight: { decrement: w } } });
+    await db.item.update({ where: { id: chains[1].id }, data: { netWeight: { increment: w }, grossWeight: { increment: w } } });
+    await db.weightTransfer.create({ data: { shopId, fromItemId: chains[0].id, toItemId: chains[1].id, weight: w, note: "Damaged links cut and added to the longer chain", byName: "Nasima Khatun", createdAt: new Date(Date.now() - 2 * DAY) } });
+  }
+
+  // Drafts and bookings.
+  const sellable = await db.item.findMany({ where: { shopId, location: "SHOWCASE", approved: true }, orderBy: { serial: "asc" } });
+  const lineOf = (it: (typeof sellable)[number]) => ({
+    itemId: it.id, description: it.name, karat: it.karat, weight: it.netWeight, rate: rateOn(it.karat, 0), makingType: it.makingType, makingCharge: it.makingCharge,
+    stoneWeight: it.stoneWeight, stoneValue: it.stoneValue, athaWeight: it.athaWeight, athaValue: it.athaValue, minaWeight: it.minaWeight, minaValue: it.minaValue, discount: 0, vatApplies: true,
+  });
+  const base = { oldGold: [], discount: 0, note: null, saleDate: null, draftId: null };
+  const bookings = [
+    { c: customers[2], items: sellable.slice(0, 2), adv: 50000, due: 3, note: "Wedding on the 18th. Polish before handing over." },
+    { c: customers[8], items: sellable.slice(2, 3), adv: 20000, due: -1, note: "Customer will bring old gold too." },
+    { c: customers[13], items: sellable.slice(3, 5), adv: 30000, due: 10, note: null },
+    { c: customers[5], items: sellable.slice(5, 6), adv: 15000, due: 1, note: null },
+  ];
+  const created = [];
+  for (const b of bookings) {
+    const dd = new Date(Date.now() + b.due * DAY).toISOString().slice(0, 10);
+    created.push(
+      await db.$transaction((tx) =>
+        saveDraft(tx, {
+          shopId, userName: owner.name, kind: "BOOKING", deliveryDate: dd, at: new Date(Date.now() - 3 * DAY),
+          input: { ...base, partyId: b.c.id, customerName: b.c.name, customerPhone: b.c.phone, lines: b.items.map(lineOf), payments: [{ methodId: method("Cash").id, amount: b.adv }], note: b.note },
+        }),
+      ),
+    );
+  }
+  // The last booking was collected today.
+  const done = created[3];
+  const doneTotal = computeSale({ lines: bookings[3].items.map(lineOf), oldGold: [], discount: 0, vatPercent: 5, payments: [], roundTotals: true }).total;
+  await db.$transaction((tx) =>
+    createSale(tx, {
+      shopId, userId: owner.id, userName: owner.name,
+      input: { ...base, draftId: done.id, partyId: bookings[3].c.id, customerName: bookings[3].c.name, customerPhone: bookings[3].c.phone, lines: bookings[3].items.map(lineOf), payments: [{ methodId: method("Cash").id, amount: Math.ceil((doneTotal - 15000) / 100) * 100 }] },
+    }),
+  );
+  for (const [c, its] of [[customers[0], sellable.slice(6, 7)], [null, sellable.slice(7, 9)]] as const) {
+    await db.$transaction((tx) =>
+      saveDraft(tx, {
+        shopId, userName: cashier.name, kind: "DRAFT",
+        input: { ...base, partyId: c?.id ?? null, customerName: c?.name ?? "Walk-in", customerPhone: c?.phone ?? null, lines: its.map(lineOf), payments: [], note: c ? "Comparing with another shop, will return" : "Husband to approve design" },
+      }),
+    );
+  }
+
+  // Recent card sales with the 1.5% card charge.
+  for (const [i, it] of sellable.slice(9, 12).entries()) {
+    const lines = [lineOf(it)];
+    const est = computeSale({ lines, oldGold: [], discount: 0, vatPercent: 5, payments: [], roundTotals: true }).total;
+    const cardNet = Math.round(est / 2);
+    const card = Math.floor(grossForCard(cardNet, 1.5));
+    const c = customers[(i * 3 + 1) % customers.length];
+    await db.$transaction((tx) =>
+      createSale(tx, {
+        shopId, userId: cashier.id, userName: cashier.name, at: new Date(Date.now() - i * 3600000 - 1800000),
+        input: { ...base, partyId: c.id, customerName: c.name, customerPhone: c.phone, lines, payments: [{ methodId: method("Card").id, amount: card, reference: `****${4100 + i * 7}` }, { methodId: method("Cash").id, amount: Math.ceil((est - cardNet + 500) / 1000) * 1000 }] },
+      }),
+    );
+  }
 
   // Second tenant: proves shops can't see each other's books.
   console.log("Second demo shop…");
@@ -305,6 +445,7 @@ async function main() {
         grossWeight: r3(between(3, 15)),
         netWeight: r3(between(3, 15)),
         makingCharge: 600,
+        serial: i + 1,
       },
     });
   }

@@ -15,6 +15,7 @@ export const login = async (_: ActionResult, fd: FormData): Promise<ActionResult
   if (!user || !user.active || !(await bcrypt.compare(password, user.passwordHash))) {
     return { error: "That email and password don't match an account." };
   }
+  await db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
   await startSession(user.id, user.shopId);
   redirect("/app");
 };

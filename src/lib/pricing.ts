@@ -11,11 +11,16 @@ export type SaleLineInput = {
   makingType: MakingType;
   makingCharge: number; // per gram, flat, or percent of gold value
   stoneValue?: number;
+  athaValue?: number; // lac / filling
+  minaValue?: number; // enamel
+  discount?: number; // line discount, BDT
+  vatApplies?: boolean; // default true
 };
 
 export type PricedLine = SaleLineInput & {
   goldValue: number;
   makingValue: number;
+  extrasValue: number;
   amount: number;
 };
 
@@ -34,7 +39,10 @@ export const priceLine = (line: SaleLineInput): PricedLine => {
   const goldValue = round2(line.weight * line.rate);
   const makingValue = makingValueFor(goldValue, line.weight, line.makingType, line.makingCharge);
   const stoneValue = round2(line.stoneValue ?? 0);
-  return { ...line, stoneValue, goldValue, makingValue, amount: round2(goldValue + makingValue + stoneValue) };
+  const extrasValue = round2(stoneValue + (line.athaValue ?? 0) + (line.minaValue ?? 0));
+  const gross = goldValue + makingValue + extrasValue;
+  const discount = round2(Math.min(Math.max(line.discount ?? 0, 0), gross));
+  return { ...line, stoneValue, discount, goldValue, makingValue, extrasValue, amount: round2(gross - discount) };
 };
 
 export type OldGoldInput = { weight: number; rate: number; deductionPct: number };
@@ -42,12 +50,21 @@ export type OldGoldInput = { weight: number; rate: number; deductionPct: number 
 export const priceOldGold = (g: OldGoldInput) =>
   round2(g.weight * (1 - g.deductionPct / 100) * g.rate);
 
+/** Surcharge contained in a gross card swipe: gross = net × (1 + pct/100). */
+export const cardChargeOf = (gross: number, pct: number) => (pct > 0 ? round2((gross * pct) / (100 + pct)) : 0);
+
+/** Gross card amount needed so that `net` reaches the bill after the surcharge. */
+export const grossForCard = (net: number, pct: number) => round2(net * (1 + pct / 100));
+
 export type SaleTotalsInput = {
   lines: SaleLineInput[];
   oldGold: OldGoldInput[];
   discount: number;
   vatPercent: number;
-  payments: number[];
+  payments: number[]; // gross amounts received, card surcharge included
+  paymentCharge?: number; // surcharge part of card payments
+  advance?: number; // booking advance already received
+  roundTotals?: boolean;
 };
 
 export type SaleTotals = {
@@ -55,10 +72,13 @@ export type SaleTotals = {
   goldValue: number;
   makingTotal: number;
   stoneTotal: number;
+  lineDiscounts: number;
   subtotal: number;
   discount: number;
   vatAmount: number;
   oldGoldValue: number;
+  paymentCharge: number;
+  roundOff: number;
   total: number; // what the customer owes after old gold
   paid: number;
   due: number; // positive = customer still owes
@@ -66,31 +86,41 @@ export type SaleTotals = {
 };
 
 /**
- * VAT is charged on (gold + making + stone − discount). Old gold is then
- * deducted from the VAT-inclusive amount, matching how Bangladeshi
- * counters exchange gold after the sale value is known.
+ * VAT is charged on each VAT-able line after discounts (the bill discount is
+ * shared across lines by value). Old gold comes off the VAT-inclusive amount,
+ * then any card surcharge is added and the total is optionally rounded.
  */
 export const computeSale = (input: SaleTotalsInput): SaleTotals => {
   const lines = input.lines.map(priceLine);
-  const goldValue = round2(lines.reduce((s, l) => s + l.goldValue, 0));
-  const makingTotal = round2(lines.reduce((s, l) => s + l.makingValue, 0));
-  const stoneTotal = round2(lines.reduce((s, l) => s + (l.stoneValue ?? 0), 0));
-  const subtotal = round2(goldValue + makingTotal + stoneTotal);
+  const sum = (f: (l: PricedLine) => number) => round2(lines.reduce((s, l) => s + f(l), 0));
+  const goldValue = sum((l) => l.goldValue);
+  const makingTotal = sum((l) => l.makingValue);
+  const stoneTotal = sum((l) => l.extrasValue);
+  const lineDiscounts = sum((l) => l.discount ?? 0);
+  const subtotal = sum((l) => l.amount);
   const discount = round2(Math.min(Math.max(input.discount, 0), subtotal));
-  const vatAmount = round2(((subtotal - discount) * input.vatPercent) / 100);
+  const vatLines = sum((l) => (l.vatApplies === false ? 0 : l.amount));
+  const vatBase = subtotal > 0 ? vatLines - (discount * vatLines) / subtotal : 0;
+  const vatAmount = round2((vatBase * input.vatPercent) / 100);
   const oldGoldValue = round2(input.oldGold.reduce((s, g) => s + priceOldGold(g), 0));
-  const total = round2(subtotal - discount + vatAmount - oldGoldValue);
-  const paid = round2(input.payments.reduce((s, p) => s + p, 0));
+  const paymentCharge = round2(input.paymentCharge ?? 0);
+  const raw = round2(subtotal - discount + vatAmount - oldGoldValue + paymentCharge);
+  const total = input.roundTotals ? Math.round(raw) : raw;
+  const roundOff = round2(total - raw);
+  const paid = round2(input.payments.reduce((s, p) => s + p, 0) + (input.advance ?? 0));
   const balance = round2(total - paid);
   return {
     lines,
     goldValue,
     makingTotal,
     stoneTotal,
+    lineDiscounts,
     subtotal,
     discount,
     vatAmount,
     oldGoldValue,
+    paymentCharge,
+    roundOff,
     total,
     paid,
     due: balance > 0 ? balance : 0,

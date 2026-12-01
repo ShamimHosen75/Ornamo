@@ -46,7 +46,9 @@ export const locationLabel: Record<StockLocation, string> = {
   SHOWCASE: "Showcase",
   REPAIR: "At repair",
   PERSONAL: "Personal",
+  BOOKED: "Booked",
   SOLD: "Sold",
+  MERGED: "Merged",
 };
 
 export const dateTime = (d: Date | string) =>

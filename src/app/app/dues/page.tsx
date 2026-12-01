@@ -8,7 +8,7 @@ import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { collectDueAction } from "../parties/actions";
 
 export default async function DuesPage() {
-  const { shopId } = await requireUser();
+  const { shopId } = await requireUser("dues.collect");
   const balances = await partyBalances(shopId);
   const ids = [...balances.entries()].filter(([, b]) => b > 0.009).map(([id]) => id);
   const [parties, methods, collected] = await Promise.all([
