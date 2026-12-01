@@ -16,7 +16,7 @@ const COLS = [
 ] as const;
 
 export default async function RepairsPage() {
-  const { shopId } = await requireUser();
+  const { shopId } = await requireUser("repairs.manage");
   const [open, delivered, methods] = await Promise.all([
     db.repairOrder.findMany({ where: { shopId, status: { in: ["RECEIVED", "IN_PROGRESS", "READY"] } }, orderBy: { dueDate: "asc" } }),
     db.repairOrder.findMany({ where: { shopId, status: { in: ["DELIVERED", "CANCELLED"] } }, orderBy: { deliveredAt: "desc" }, take: 15 }),

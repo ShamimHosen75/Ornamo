@@ -7,7 +7,7 @@ import { SettingsTabs } from "../tabs";
 import { addMethod, toggleMethod } from "../actions";
 
 export default async function MethodsPage() {
-  const { shopId } = await requireUser();
+  const { shopId } = await requireUser("settings.shop");
   const [methods, totals] = await Promise.all([
     db.paymentMethod.findMany({ where: { shopId }, orderBy: { name: "asc" } }),
     db.payment.groupBy({ by: ["methodId"], where: { shopId }, _sum: { amount: true }, _count: true }),

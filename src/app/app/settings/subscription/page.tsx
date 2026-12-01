@@ -7,7 +7,7 @@ import { SettingsTabs } from "../tabs";
 import { choosePlan } from "../actions";
 
 export default async function SubscriptionPage() {
-  const { user, shop } = await requireUser();
+  const { user, shop } = await requireUser("settings.billing");
   return (
     <>
       <PageHeader title="Settings" subtitle={shop.trialEndsAt ? `Trial ends ${dateOnly(shop.trialEndsAt)}.` : "Your plan and billing."} />

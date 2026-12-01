@@ -21,7 +21,7 @@ const schema = z.object({
 });
 
 export const createRepair = async (_: ActionResult, fd: FormData): Promise<ActionResult> => {
-  const { shopId } = await requireUser();
+  const { shopId } = await requireUser("repairs.manage");
   const parsed = schema.safeParse(Object.fromEntries([...fd.entries()].filter(([, v]) => v !== "")));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const { methodId, dueDate, ...d } = parsed.data;
@@ -47,14 +47,14 @@ export const createRepair = async (_: ActionResult, fd: FormData): Promise<Actio
 const statusSchema = z.enum(["RECEIVED", "IN_PROGRESS", "READY", "CANCELLED"]);
 
 export const setRepairStatus = async (id: string, status: string) => {
-  const { shopId } = await requireUser();
+  const { shopId } = await requireUser("repairs.manage");
   const s = statusSchema.parse(status);
   await db.repairOrder.updateMany({ where: { id, shopId, status: { not: "DELIVERED" } }, data: { status: s } });
   revalidatePath("/app/repairs");
 };
 
 export const deliverRepair = async (id: string, _: ActionResult, fd: FormData): Promise<ActionResult> => {
-  const { shopId } = await requireUser();
+  const { shopId } = await requireUser("repairs.manage");
   const order = await db.repairOrder.findFirst({ where: { id, shopId } });
   if (!order) return { error: "Order not found." };
   if (order.status === "DELIVERED") return { error: "Already delivered." };

@@ -51,7 +51,7 @@ export const updateParty = async (id: string, _: ActionResult, fd: FormData): Pr
 };
 
 export const collectDueAction = async (_: ActionResult, fd: FormData): Promise<ActionResult> => {
-  const { shopId } = await requireUser();
+  const { shopId } = await requireUser("dues.collect");
   try {
     await collectDue(db, {
       shopId,
@@ -70,7 +70,7 @@ export const collectDueAction = async (_: ActionResult, fd: FormData): Promise<A
 
 /** Shop pays a supplier: reduces what we owe and books the cash out as an expense. */
 export const paySupplier = async (_: ActionResult, fd: FormData): Promise<ActionResult> => {
-  const { shopId } = await requireUser(["OWNER", "MANAGER"]);
+  const { shopId } = await requireUser("suppliers.manage");
   const amount = Number(fd.get("amount"));
   if (!(amount > 0)) return { error: "Enter an amount above zero." };
   const party = await db.party.findFirst({ where: { id: String(fd.get("partyId")), shopId, type: "SUPPLIER" } });

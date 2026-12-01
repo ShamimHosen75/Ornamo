@@ -65,7 +65,7 @@ export const InvoiceDoc = ({ invoice: inv, shop, copy }: { invoice: Full; shop: 
             <tr key={l.id} className="border-b border-ink-50 align-top">
               <td className="py-2 pr-2">
                 <div className="font-medium">{l.description}</div>
-                <div className="text-[11px] text-ink-400">{karatLabel[l.karat]}{l.barcode && ` · ${l.barcode}`}{l.stoneValue > 0 && ` · stone ${taka(l.stoneValue)}`}</div>
+                <div className="text-[11px] text-ink-400">{karatLabel[l.karat]}{l.barcode && ` · ${l.barcode}`}{l.stoneValue > 0 && ` · stone ${taka(l.stoneValue)}`}{l.athaValue > 0 && ` · atha ${l.athaWeight}g ${taka(l.athaValue)}`}{l.minaValue > 0 && ` · mina ${l.minaWeight}g ${taka(l.minaValue)}`}{l.discount > 0 && ` · less ${taka(l.discount)}`}{!l.vatApplies && " · no VAT"}</div>
               </td>
               <td className="py-2 pr-2 text-right tabular-nums">{l.weight.toFixed(3)}</td>
               <td className="py-2 pr-2 text-right tabular-nums">{l.rate.toLocaleString("en-IN")}</td>
@@ -103,12 +103,15 @@ export const InvoiceDoc = ({ invoice: inv, shop, copy }: { invoice: Full; shop: 
         <dl className="ml-auto w-64 space-y-1 text-sm">
           <Line k="Gold value" v={taka(inv.goldValue)} />
           <Line k="Making" v={taka(inv.makingTotal)} />
-          {inv.stoneTotal > 0 && <Line k="Stones" v={taka(inv.stoneTotal)} />}
+          {inv.stoneTotal > 0 && <Line k="Stone, atha & mina" v={taka(inv.stoneTotal)} />}
           {inv.discount > 0 && <Line k="Discount" v={`−${taka(inv.discount)}`} />}
           <Line k={`VAT ${inv.vatPercent}%`} v={taka(inv.vatAmount)} />
           {inv.oldGoldValue > 0 && <Line k="Old gold" v={`−${taka(inv.oldGoldValue)}`} />}
+          {inv.paymentCharge > 0 && <Line k="Card charge" v={taka(inv.paymentCharge)} />}
+          {Math.abs(inv.roundOff) >= 0.01 && <Line k="Round off" v={`${inv.roundOff > 0 ? "+" : "−"}${taka(Math.abs(inv.roundOff))}`} />}
           <div className="flex justify-between border-t border-ink-900 pt-2 font-display text-lg font-semibold"><dt>Total</dt><dd className="tabular-nums">{taka(inv.total)}</dd></div>
           <Line k="Paid" v={taka(inv.paid)} />
+          {inv.advanceApplied > 0 && <Line k="  incl. booking advance" v={taka(inv.advanceApplied)} />}
           <div className={`flex justify-between font-semibold ${inv.due > 0 ? "text-coral-600" : "text-mint-600"}`}><dt>Due</dt><dd className="tabular-nums">{taka(inv.due)}</dd></div>
         </dl>
       </div>
@@ -116,7 +119,7 @@ export const InvoiceDoc = ({ invoice: inv, shop, copy }: { invoice: Full; shop: 
       <footer className="mt-6 flex items-end justify-between gap-4 border-t border-dashed border-ink-200 pt-4">
         <p className="max-w-xs text-[11px] text-ink-400">
           {copy === "customer"
-            ? "Please keep this copy. Exchange and buy-back are based on the weight and karat above."
+            ? shop.receiptNote || "Please keep this copy. Exchange and buy-back are based on the weight and karat above."
             : "Office record. Signature of customer:"}
         </p>
         <Barcode value={inv.number} height={36} />

@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/ui";
 import { PurchaseForm } from "./PurchaseForm";
 
 export default async function NewPurchasePage() {
-  const { shopId } = await requireUser(["OWNER", "MANAGER"]);
+  const { shopId } = await requireUser("procurement.manage");
   const [suppliers, categories, methods, rates] = await Promise.all([
     db.party.findMany({ where: { shopId, type: "SUPPLIER" }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     db.category.findMany({ where: { shopId }, orderBy: { name: "asc" }, select: { id: true, name: true } }),

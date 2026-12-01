@@ -16,6 +16,7 @@ export const PurchaseForm = ({ suppliers, categories, methods, buyRates }: { sup
   const router = useRouter();
   const [rows, setRows] = useState<Row[]>([blank(1)]);
   const [supplierId, setSupplierId] = useState("");
+  const [source, setSource] = useState<"SUPPLIER" | "OWN_GOLD" | "CUSTOMER">("SUPPLIER");
   const [paid, setPaid] = useState("");
   const [methodId, setMethodId] = useState(methods[0]?.id ?? "");
   const [location, setLocation] = useState("VAULT");
@@ -35,9 +36,17 @@ export const PurchaseForm = ({ suppliers, categories, methods, buyRates }: { sup
     <div className="space-y-6">
       <div className="card grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
         <div>
-          <label className="label">Supplier / karigar</label>
+          <label className="label">Source</label>
+          <select value={source} onChange={(e) => setSource(e.target.value as typeof source)} className="input">
+            <option value="SUPPLIER">Supplier / karigar</option>
+            <option value="OWN_GOLD">Own gold remade</option>
+            <option value="CUSTOMER">Bought from a customer</option>
+          </select>
+        </div>
+        <div>
+          <label className="label">{source === "SUPPLIER" ? "Supplier / karigar" : "Made by (optional)"}</label>
           <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className="input">
-            <option value="">Choose…</option>
+            <option value="">{source === "SUPPLIER" ? "Choose…" : "—"}</option>
             {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </div>
@@ -48,7 +57,7 @@ export const PurchaseForm = ({ suppliers, categories, methods, buyRates }: { sup
             <option value="SHOWCASE">Showcase</option>
           </select>
         </div>
-        <div className="sm:col-span-2">
+        <div className="sm:col-span-2 lg:col-span-1">
           <label className="label">Note</label>
           <input value={note} onChange={(e) => setNote(e.target.value)} className="input" placeholder="Challan no., remarks" />
         </div>
@@ -95,7 +104,7 @@ export const PurchaseForm = ({ suppliers, categories, methods, buyRates }: { sup
             <label className="label">Paid by</label>
             <select value={methodId} onChange={(e) => setMethodId(e.target.value)} className="input">{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
           </div>
-          <div className="pb-2 text-sm text-ink-500">Still owed to supplier: <span className="font-semibold text-coral-600">{taka(Math.max(total - (Number(paid) || 0), 0))}</span></div>
+          {source === "SUPPLIER" && <div className="pb-2 text-sm text-ink-500">Still owed to supplier: <span className="font-semibold text-coral-600">{taka(Math.max(total - (Number(paid) || 0), 0))}</span></div>}
         </div>
         <div className="text-right">
           <div className="label">Purchase total</div>
@@ -108,7 +117,7 @@ export const PurchaseForm = ({ suppliers, categories, methods, buyRates }: { sup
             start(async () => {
               setError(null);
               const res = await createPurchase({
-                supplierId, note, paid: Number(paid) || 0, methodId, location,
+                supplierId: supplierId || null, source, note, paid: Number(paid) || 0, methodId, location,
                 items: rows.map(({ key: _k, ...r }) => ({ ...r, costPrice: r.costPrice || suggestCost({ ...r, key: 0 }) || 0 })),
               });
               if (res.error) setError(res.error);
@@ -119,6 +128,7 @@ export const PurchaseForm = ({ suppliers, categories, methods, buyRates }: { sup
         >
           {pending ? "Saving…" : "Receive stock"}
         </button>
+        <p className="w-full text-right text-xs text-ink-400">New pieces get running serials and wait for approval in Products before they can be sold.</p>
       </div>
     </div>
   );

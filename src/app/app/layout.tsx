@@ -3,6 +3,7 @@ import { Topbar } from "@/components/Topbar";
 import { requireUser } from "@/lib/auth";
 import { currentRates } from "@/lib/rates";
 import { dateOnly, karatLabel } from "@/lib/format";
+import { permissionsFor } from "@/lib/permissions";
 import { logout } from "../(auth)/actions";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -15,12 +16,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="min-h-screen">
-      <Sidebar shopName={shop.name} userName={user.name} role={user.role} logout={logout} />
-      <div className="lg:pl-64">
+      <Sidebar shopName={shop.name} userName={user.name} role={user.customRole?.name ?? user.role} logout={logout} permissions={permissionsFor(user)} lang={user.language} />
+      <div className="app-main transition-[padding] duration-200 lg:pl-64">
         <Topbar
           rates={list.map((r) => ({ label: karatLabel[r.karat], sell: r.sellRate }))}
           rateDate={latest ? dateOnly(latest) : null}
           trialDays={trialDays}
+          lang={user.language}
         />
         <main className="mx-auto max-w-[1400px] p-4 sm:p-6 lg:p-8">{children}</main>
       </div>

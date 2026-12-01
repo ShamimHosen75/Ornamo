@@ -9,7 +9,7 @@ import { BarChart, Meter } from "@/components/charts";
 
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
   const sp = await searchParams;
-  const { shopId } = await requireUser();
+  const { shopId } = await requireUser("reports.view");
   const r = rangeFromParams({ from: sp.from ?? addDays(dhakaToday(), -29), to: sp.to });
   const where = { shopId, createdAt: { gte: r.gte, lt: r.lt } };
 

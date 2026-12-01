@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
+import { can } from "@/lib/permissions";
 import { currentRates } from "@/lib/rates";
 import { dateTime, GRAMS_PER_VORI, KARATS, karatLabel } from "@/lib/format";
 import { addDays, dhakaToday, dayStart, ymdOf } from "@/lib/dates";
@@ -10,7 +11,7 @@ import { saveRates } from "../actions";
 
 export default async function PricesPage({ searchParams }: { searchParams: Promise<{ welcome?: string }> }) {
   const { welcome } = await searchParams;
-  const { user, shopId } = await requireUser();
+  const { user, shopId } = await requireUser("dashboard.view");
   const rates = await currentRates(shopId);
   const history = await db.goldRate.findMany({
     where: { shopId, karat: "K22", createdAt: { gte: dayStart(addDays(dhakaToday(), -29)) } },
@@ -19,7 +20,7 @@ export default async function PricesPage({ searchParams }: { searchParams: Promi
   const pts = history.map((h) => ({ d: ymdOf(h.createdAt), v: h.sellRate }));
   const min = Math.min(...pts.map((p) => p.v)), max = Math.max(...pts.map((p) => p.v));
   const path = pts.map((p, i) => `${i ? "L" : "M"}${(i / Math.max(pts.length - 1, 1)) * 100},${40 - ((p.v - min) / Math.max(max - min, 1)) * 36 - 2}`).join(" ");
-  const canEdit = user.role !== "CASHIER";
+  const canEdit = can(user, "prices.edit");
 
   return (
     <>

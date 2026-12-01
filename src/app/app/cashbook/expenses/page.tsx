@@ -1,8 +1,9 @@
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
+import { CashbookTabs } from "../CashbookTabs";
 import { rangeFromParams } from "@/lib/dates";
 import { dateTime, taka } from "@/lib/format";
-import { Card, DateRange, Empty, Field, PageHeader, Stat, Tabs } from "@/components/ui";
+import { Card, DateRange, Empty, Field, PageHeader, Stat } from "@/components/ui";
 import { ActionForm, SubmitButton } from "@/components/ui/ActionForm";
 import { Meter } from "@/components/charts";
 import { addExpense } from "../actions";
@@ -11,7 +12,7 @@ const CATS = ["Staff salary", "Staff lunch", "Shop rent", "Electricity", "Polish
 
 export default async function ExpensesPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
   const sp = await searchParams;
-  const { shopId } = await requireUser();
+  const { shopId } = await requireUser("cashbook.view");
   const r = rangeFromParams(sp, sp.from ? 0 : 29);
   const qs = `?from=${r.from}&to=${r.to}`;
   const expenses = await db.expense.findMany({ where: { shopId, createdAt: { gte: r.gte, lt: r.lt } }, orderBy: { createdAt: "desc" } });
@@ -21,11 +22,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <PageHeader title="Cash book" subtitle={`Expenses · ${r.from} to ${r.to}`} actions={<DateRange from={r.from} to={r.to} />} />
-      <Tabs active={`/app/cashbook/expenses${qs}`} items={[
-        { href: `/app/cashbook${qs}`, label: "Day book" },
-        { href: `/app/cashbook/expenses${qs}`, label: "Expenses" },
-        { href: `/app/cashbook/payments${qs}`, label: "Payments by method" },
-      ]} />
+      <CashbookTabs active="/app/cashbook/expenses" qs={qs} />
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <div className="space-y-6">
           <div className="grid grid-cols-2 gap-3">

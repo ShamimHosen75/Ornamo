@@ -27,6 +27,10 @@
   .page-title { @apply font-display text-2xl font-semibold tracking-tight text-ink-900; }
 }
 
+@media (min-width: 1024px) {
+  html.sidebar-collapsed .app-main { padding-left: 4.5rem; }
+}
+
 @media print {
   .no-print { display: none !important; }
   body { background: white; }
@@ -44,7 +48,7 @@
 @media print {
   body[data-print-only="customer"] [data-copy="shop"],
   body[data-print-only="shop"] [data-copy="customer"] { display: none !important; }
-  .lg\:pl-64 { padding-left: 0 !important; }
+  .lg\:pl-64, .app-main { padding-left: 0 !important; }
   main { padding: 0 !important; max-width: none !important; }
 }
 

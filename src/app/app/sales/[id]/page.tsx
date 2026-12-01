@@ -9,7 +9,7 @@ import { PrintButton } from "@/components/PrintButton";
 export default async function InvoicePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ new?: string }> }) {
   const { id } = await params;
   const { new: isNew } = await searchParams;
-  const { shop, shopId } = await requireUser();
+  const { shop, shopId } = await requireUser("sales.view");
   const invoice = await db.invoice.findFirst({
     where: { id, shopId },
     include: { lines: true, exchange: true, payments: { include: { method: true } }, party: true, createdBy: true },

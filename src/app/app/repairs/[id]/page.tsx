@@ -14,7 +14,7 @@ import { StatusButtons } from "../StatusButtons";
 
 export default async function RepairPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { shop, shopId } = await requireUser();
+  const { shop, shopId } = await requireUser("repairs.manage");
   const o = await db.repairOrder.findFirst({ where: { id, shopId }, include: { payments: { include: { method: true } } } });
   if (!o) notFound();
   const methods = await db.paymentMethod.findMany({ where: { shopId, active: true } });
