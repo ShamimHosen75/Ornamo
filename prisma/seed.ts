@@ -6,7 +6,8 @@ import { collectDue, createSale, saveDraft } from "../src/lib/sales";
 import { computeSale, grossForCard } from "../src/lib/pricing";
 import { permissionsFor } from "../src/lib/permissions";
 
-const db = new PrismaClient();
+// Long transaction timeouts: the build machine can be far from the database (e.g. USA to Singapore).
+const db = new PrismaClient({ transactionOptions: { maxWait: 30_000, timeout: 120_000 } });
 
 // Deterministic pseudo-random so the demo looks the same every time.
 let seed = 42;
