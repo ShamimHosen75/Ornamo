@@ -169,7 +169,7 @@ export const Sidebar = ({
           />
           <kbd className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-white/10 px-1.5 text-[10px] text-ink-400">Ctrl K</kbd>
         </div>
-        <nav className={clsx("flex-1 space-y-5 overflow-y-auto pb-4", mini ? "px-2" : "px-3")}>
+        <nav className={clsx("flex-1 space-y-5 scroll-thin overflow-y-auto pb-4", mini ? "px-2" : "px-3")}>
           {visible.map((g) => (
             <div key={g.title}>
               <div className={clsx("px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[.14em] text-ink-400", mini && "lg:hidden")}>{t(lang, g.title)}</div>
