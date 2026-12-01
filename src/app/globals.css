@@ -53,3 +53,36 @@
 }
 
 @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* Slim, see-through scrollbar for the dark sidebar: invisible until hovered. */
+@layer utilities {
+  .scroll-thin {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+    scrollbar-gutter: stable;
+    transition: scrollbar-color 0.2s;
+  }
+  .scroll-thin:hover,
+  .scroll-thin:focus-within {
+    scrollbar-color: rgb(255 255 255 / 0.18) transparent;
+  }
+  .scroll-thin::-webkit-scrollbar {
+    width: 6px;
+  }
+  .scroll-thin::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .scroll-thin::-webkit-scrollbar-thumb {
+    background: transparent;
+    border-radius: 9999px;
+  }
+  .scroll-thin:hover::-webkit-scrollbar-thumb {
+    background: rgb(255 255 255 / 0.18);
+  }
+  .scroll-thin::-webkit-scrollbar-thumb:hover {
+    background: rgb(230 165 49 / 0.55);
+  }
+  .scroll-thin::-webkit-scrollbar-button {
+    display: none;
+  }
+}
